@@ -1,6 +1,15 @@
 # Embedded Crypto Benchmark Suite
 
-Reusable PlatformIO benchmark framework for lightweight cryptographic primitives on constrained MCUs, with a portable benchmark core and target-specific configuration for boards such as the ESP8266 NodeMCU and Arduino Uno.
+Pure-C fork of the original embedded crypto benchmark project, maintained in branch `codex/c-pure`.
+
+This variant keeps the same benchmark goals and PlatformIO workflow, but removes the project-side C++ benchmark framework and adapter layer in favor of a C-only implementation. It is intended for portability reviews, smaller embedded toolchains, and projects that want to avoid custom C++ in the benchmark harness.
+
+## What This Branch Is
+
+- A fork of the original benchmark structure for the `CryptoChecker` repository
+- A pure-C benchmark core, menu flow, and adapter layer
+- Still based on external audited crypto implementations in `lib/`
+- Still built with PlatformIO for boards such as ESP8266 NodeMCU, Arduino Uno, and STM32L011
 
 ## Included Benchmarks
 
@@ -22,18 +31,22 @@ crypto-benchmark/
 |-- include/
 |   |-- crypto_algorithm.h
 |   |-- benchmark.h
+|   |-- platform_io.h
 |   `-- timer.h
 |-- src/
-|   |-- main.cpp
-|   |-- benchmark.cpp
-|   |-- timer.cpp
+|   |-- main.c
+|   |-- main_base.c
+|   |-- main_stm32l011.c
+|   |-- benchmark.c
+|   |-- platform_io.c
+|   |-- timer.c
 |   `-- algorithms/
-|       |-- aes_adapter.cpp
-|       |-- cmac_adapter.cpp
-|       |-- ascon_adapter.cpp
-|       |-- siphash_adapter.cpp
-|       |-- kmac_adapter.cpp
-|       `-- blake3_adapter.cpp
+|       |-- aes_adapter.c
+|       |-- cmac_adapter.c
+|       |-- ascon_adapter.c
+|       |-- siphash_adapter.c
+|       |-- kmac_adapter.c
+|       `-- blake3_adapter.c
 `-- lib/
     |-- ArduinoCrypto/
     |-- TinyCrypt/
@@ -45,51 +58,59 @@ crypto-benchmark/
 
 ## Architecture
 
-Every primitive is accessed through the `CryptoAlgorithm` interface in [crypto_algorithm.h](/C:/Users/jdarkness/Documents/JCM/crypto-benchmark/include/crypto_algorithm.h:1). The benchmark runner depends only on that interface and injected `BenchmarkCase` descriptors, so new algorithms can be added without modifying the measurement core.
+Every primitive is exposed through the C interface declared in [crypto_algorithm.h](/C:/Users/jdarkness/Documents/JCM/crypto-benchmark/include/crypto_algorithm.h:1). The benchmark runner in [benchmark.c](/C:/Users/jdarkness/Documents/JCM/crypto-benchmark/src/benchmark.c:1) only depends on that interface plus `BenchmarkCase` descriptors.
+
+This branch replaces the old project-side C++ classes with:
+
+- plain C structs
+- function-pointer based algorithm adapters
+- a C-only runtime menu and report pipeline
+- a small platform abstraction layer in [platform_io.c](/C:/Users/jdarkness/Documents/JCM/crypto-benchmark/src/platform_io.c:1)
 
 Key design choices:
 
-- Dependency injection through `BenchmarkCase`
-- Common timing pipeline in [benchmark.cpp](/C:/Users/jdarkness/Documents/JCM/crypto-benchmark/src/benchmark.cpp:1)
-- Target-specific timing, memory reporting, and default workload policy centralized in [timer.cpp](/C:/Users/jdarkness/Documents/JCM/crypto-benchmark/src/timer.cpp:1)
-- No algorithm-specific logic in the runner
-- Variable tag sizes are modeled as separate adapter instances
-- Warm-up and measurement policy are centralized
-- Runtime selection is command-driven instead of compile-time only
+- No custom C++ in the benchmark framework
+- Common timing and statistics pipeline in [benchmark.c](/C:/Users/jdarkness/Documents/JCM/crypto-benchmark/src/benchmark.c:1)
+- Target-specific timing, memory policy, and workload defaults in [timer.c](/C:/Users/jdarkness/Documents/JCM/crypto-benchmark/src/timer.c:1)
+- Thin algorithm adapters in `src/algorithms/`
+- Runtime selection through serial input
+- Variable tag sizes modeled as separate configured adapters
 
 ## Build Instructions
 
 1. Install [PlatformIO](https://platformio.org/).
-2. Place audited upstream implementations into the `lib/` folders listed above, or update the adapter includes to match your chosen verified libraries.
-3. Build:
+2. Place the expected audited upstream implementations into the `lib/` folders, or adapt the includes if your local copies use different paths.
+3. Build from this branch:
 
 ```powershell
 cd C:\Users\jdarkness\Documents\JCM\crypto-benchmark
-pio run
+C:\Users\jdarkness\.platformio\penv\Scripts\pio.exe run
 ```
 
-Useful target examples:
+Useful examples:
 
 - `pio run -e nodemcuv2`
+- `pio run -e nodemcuv2_base`
+- `pio run -e uno_base`
 - `pio run -e uno_portable`
+- `pio run -e stm32l011_base`
 - `pio run -e stm32l011_portable`
-- `pio run -e nodemcuv2_siphash48_128`
 
-4. Upload:
+Upload example for NodeMCU:
 
 ```powershell
-pio run -t upload
+C:\Users\jdarkness\.platformio\penv\Scripts\pio.exe run -e nodemcuv2 -t upload --upload-port COM6
 ```
 
-5. Open serial monitor:
+Open serial monitor:
 
 ```powershell
-pio device monitor -b 115200
+C:\Users\jdarkness\.platformio\penv\Scripts\pio.exe device monitor -p COM6 -b 115200
 ```
 
 ## Runtime Selection
 
-At boot the firmware prints a short selection menu. If no input is received within the timeout window, it runs `all`.
+At boot the firmware prints a selection menu. If no input is received before timeout, it falls back to `all`.
 
 - `a` or `all`: run all benchmarks
 - `1` or `aes`: AES-128
@@ -98,140 +119,103 @@ At boot the firmware prints a short selection menu. If no input is received with
 - `4` or `siphash24`: SipHash-2-4
 - `5` or `siphash128`: SipHash-128
 - `8` or `siphash48_128`: SipHash-4-8-128
-- `6` or `kmac`: all KMAC128 output-size variants
-- `7` or `blake3`: all BLAKE3 keyed output-size variants
+- `6` or `kmac`: all KMAC128 variants
+- `7` or `blake3`: all BLAKE3 keyed variants
 
-Subsets can be entered as comma-separated text, for example `aes,siphash128,blake3`.
+Subsets can be entered as comma-separated text such as `aes,siphash128,blake3`.
 
-On smaller targets like `Arduino Uno`, only the algorithms compiled into that environment are shown in the menu.
-The new `STM32L011` environment follows the same idea and currently targets the SipHash family first.
+After algorithm selection, the firmware prompts for:
 
-After the benchmark selection, the firmware also prompts for output mode:
+- output mode: `detail` or `summary`
+- one message size: `32`, `64`, or `128`
+- iteration count: quick presets `100`, `1000`, `10000`, or any positive integer
 
-- `d` or `detail`: keep the per-algorithm/per-message-size block output and append summary tables
-- `s` or `summary`: print summary tables only
-
-Then it prompts for a single message size to benchmark:
-
-- `32`
-- `64`
-- `128`
-
-Only sizes supported by the active target are shown. For example, `Arduino Uno` currently offers `32` only.
-
-Finally, it prompts for the number of iterations:
-
-- quick options: `100`, `1000`, `10000`
-- or any positive integer typed manually
-
-If you do not enter anything, the firmware keeps the target default iteration count.
-
-Each summary table prints one column per selected algorithm or configured output variant for the chosen message size.
-
-## Energy Estimation
-
-Each benchmark report now includes estimated energy per operation using:
-
-`Energy_uJ = average_time_seconds * current_amps * voltage_volts * 1e6`
-
-The default build uses:
-
-- `3.3 V`
-- `80.0 mA`
-
-These values are configurable through build flags in [platformio.ini](/C:/Users/jdarkness/Documents/JCM/crypto-benchmark/platformio.ini:1):
-
-- `BENCHMARK_SUPPLY_VOLTAGE_VOLTS`
-- `BENCHMARK_ACTIVE_CURRENT_MA`
-
-## Reference Implementations Expected
-
-This repository intentionally does not reimplement cryptography.
-
-- `lib/TinyCrypt/`: AES-128 and AES-CMAC
-- `lib/ArduinoCrypto/`: fetched as an alternate Arduino-oriented crypto reference set
-- `lib/Ascon/`: official Ascon reference implementation
-- `lib/SipHash/`: audited SipHash-2-4 implementation
-- `lib/XKCP/`: eXtended Keccak Code Package for KMAC128
-- `lib/BLAKE3/`: official BLAKE3 implementation
-
-Before first build, verify the header names used by each adapter match the imported library version. The adapter layer is deliberately thin so those integration adjustments stay localized.
+Smaller targets only show the algorithms and message sizes compiled into that environment.
 
 ## Benchmark Methodology
 
 - Fixed key: `00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F`
-- Base message pattern repeats the required challenge `11 22 33 44 55 66 77 88 99 AA BB CC DD EE FF 00`
-- Message sizes are target-dependent:
-  - ESP8266 default: 8, 16, 32, 64, and 128 bytes
-  - Arduino Uno default: 8, 16, and 32 bytes
-  - STM32L011 default: 32, 64, and 128 bytes
-- Warm-up and timed iteration counts are target-dependent:
-  - ESP8266 default: 100 warm-up, 10,000 timed iterations
-  - Arduino Uno default: 20 warm-up, 250 timed iterations
-  - STM32L011 default: 50 warm-up, 1,000 timed iterations
-- Timer source: `micros()`
-- Statistics: minimum, maximum, average, sample standard deviation, and operations per second
-- Estimated energy per operation from configurable voltage/current assumptions
+- Base message pattern repeats `11 22 33 44 55 66 77 88 99 AA BB CC DD EE FF 00`
+- Message-size defaults are target-dependent
+- Warm-up and measured iteration defaults are target-dependent
+- Timer source is `micros()` or the target-equivalent backend
+- Statistics include minimum, average, maximum, sample standard deviation, and operations per second
+- Estimated energy per operation is derived from configured voltage/current assumptions
+
+## Energy Estimation
+
+The report includes estimated energy per operation:
+
+`Energy_uJ = average_time_seconds * current_amps * voltage_volts * 1e6`
+
+Default build assumptions:
+
+- `3.3 V`
+- `80.0 mA`
+
+These are configurable in [platformio.ini](/C:/Users/jdarkness/Documents/JCM/crypto-benchmark/platformio.ini:1) with:
+
+- `BENCHMARK_SUPPLY_VOLTAGE_VOLTS`
+- `BENCHMARK_ACTIVE_CURRENT_MA`
 
 ## Memory Reporting
 
-Flash and RAM usage are no longer printed in the benchmark result stream because they are not useful for timing comparison in the serial report.
+Flash and RAM usage are not printed in the runtime benchmark stream.
 
-If you need memory footprint data:
+If you need footprint numbers:
 
-- use isolated PlatformIO environments per algorithm
-- capture flash and RAM from the linker output of `pio run`
-- compare those build-time numbers outside the runtime benchmark tables
+- build isolated environments per algorithm
+- capture linker output from `pio run`
+- compare build-time flash and RAM outside the serial benchmark report
 
-## How To Add A New Algorithm
+## Expected External Implementations
 
-1. Add an adapter in `src/algorithms/` implementing `CryptoAlgorithm`.
-2. Keep all vendor-specific headers and translation logic inside that adapter.
-3. Expose a factory function returning a `CryptoAlgorithm&`.
-4. Register a new `BenchmarkCase` in [main.cpp](/C:/Users/jdarkness/Documents/JCM/crypto-benchmark/src/main.cpp:1).
-5. If the primitive supports variable output lengths, create separate configured adapter instances.
+This repository does not try to reimplement cryptography from scratch.
 
-## Porting To STM32L011
+- `lib/TinyCrypt/`: AES-128 and AES-CMAC
+- `lib/ArduinoCrypto/`: alternate Arduino-oriented crypto reference set
+- `lib/Ascon/`: official Ascon reference implementation
+- `lib/SipHash/`: audited SipHash implementations
+- `lib/XKCP/`: XKCP for KMAC128
+- `lib/BLAKE3/`: official BLAKE3 implementation
 
-Initial STM32L011 support is now present through the `nucleo_l011k4` board environment in [platformio.ini](/C:/Users/jdarkness/Documents/JCM/crypto-benchmark/platformio.ini:1).
+Before the first build, confirm the headers used by the adapters match the imported upstream revision.
 
-Current scope:
+## How To Add A New Algorithm In This Branch
 
-- `stm32l011_base`
-- `stm32l011_portable`
-- isolated SipHash builds for `SipHash-2-4`, `SipHash-128`, and `SipHash-4-8-128`
+1. Add a new C adapter in `src/algorithms/`.
+2. Implement the `CryptoAlgorithm` struct and compute callback.
+3. Keep vendor-specific integration inside that adapter.
+4. Expose a factory function returning `const CryptoAlgorithm*`.
+5. Register it in [main.c](/C:/Users/jdarkness/Documents/JCM/crypto-benchmark/src/main.c:1).
 
-Next refinements if needed:
+## Branch Notes
 
-- revisit serial baud rate and startup delay for your exact STM32L011 hardware
-- add a cycle-counting backend if you need finer timing than `micros()`
-- evaluate whether AES/CMAC or Ascon still fit comfortably in flash/RAM on this MCU
+This branch exists specifically to keep the benchmark harness in pure C.
+
+That means:
+
+- the project benchmark code is C-only
+- external dependencies may still internally contain C++ if a framework brings them in
+- PlatformIO frameworks such as Arduino core code are not rewritten here
+- the scope of this fork is the benchmark suite itself, not the whole vendor ecosystem
 
 ## Known Limitations
 
-- External crypto libraries must be added manually before build
-- Header names and API calls may require small adapter adjustments based on the exact upstream revision you vendor
-- Per-algorithm flash and RAM usage are not isolated in the current single-image approach
-- `micros()` resolution on ESP8266 may be too coarse for extremely fast primitives; batching or cycle counters may be needed later
-- The current `Arduino Uno` environment is intentionally limited to the SipHash family; the vendored TinyCrypt AES path is not yet validated for AVR word sizes
-- The current `STM32L011` environment is intentionally limited to the SipHash family until the larger algorithm set is footprint-validated on 16 KB flash / 2 KB RAM
-- BLAKE3 keyed mode natively expects a 256-bit key; this suite pads the required 128-bit benchmark key with zeros to preserve a single benchmark input contract
-- Ascon-MAC is currently wired to the official fixed 128-bit tag reference implementation that was fetched into the repository
+- External crypto libraries still need to be provided manually
+- Upstream library API details may require small adapter changes
+- Per-algorithm flash and RAM numbers are still obtained from isolated builds, not runtime output
+- `Arduino Uno` portable configurations remain very tight in RAM
+- `STM32L011` portable configurations remain very tight in flash
+- BLAKE3 keyed mode natively expects a 256-bit key; this suite zero-pads the shared 128-bit benchmark key
 
 ## Licenses
 
-This benchmark framework should remain separate from the third-party cryptographic code it integrates.
+Keep third-party licenses with each imported upstream library in `lib/<library>/`.
 
-- Keep upstream library licenses in each `lib/<library>/` directory
-- Add notices for every vendored dependency before distribution
-- Review export-control and product security requirements before embedding benchmarked code into production firmware
+Before redistribution:
 
-## Future Extensions
+- preserve upstream notices
+- review product-security constraints
+- review export-control implications where applicable
 
-The architecture is intentionally ready for:
-
-- energy estimation
-- CPU cycle counting
-- hardware accelerator backends
-- randomized challenge generation
-- full challenge-response transaction benchmarking
