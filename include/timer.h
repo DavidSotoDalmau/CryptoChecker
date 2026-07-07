@@ -6,11 +6,7 @@
 
 #include "benchmark.h"
 
-class Timer
-{
-public:
-    static uint32_t nowMicros();
-};
+uint32_t benchmarkNowMicros(void);
 
 const char* getBenchmarkTargetName();
 unsigned long getBenchmarkSerialBaudRate();

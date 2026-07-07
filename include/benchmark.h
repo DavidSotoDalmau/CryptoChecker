@@ -1,12 +1,13 @@
 #ifndef BENCHMARK_H
 #define BENCHMARK_H
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include "crypto_algorithm.h"
 
-struct BenchmarkStats
+typedef struct BenchmarkStats
 {
     uint32_t minimumMicros;
     uint32_t averageMicros;
@@ -15,23 +16,23 @@ struct BenchmarkStats
     double standardDeviationMicros;
     double operationsPerSecond;
     double estimatedEnergyMicrojoules;
-};
+} BenchmarkStats;
 
-struct MemorySnapshot
+typedef struct MemorySnapshot
 {
     size_t flashUsageBytes;
     size_t ramUsageBytes;
     bool flashUsageAvailable;
     bool ramUsageAvailable;
-};
+} MemorySnapshot;
 
-struct EnergyProfile
+typedef struct EnergyProfile
 {
     double supplyVoltageVolts;
     double activeCurrentAmps;
-};
+} EnergyProfile;
 
-struct BenchmarkContext
+typedef struct BenchmarkContext
 {
     const uint8_t* key;
     size_t keyLength;
@@ -39,61 +40,63 @@ struct BenchmarkContext
     size_t messageLength;
     size_t iterations;
     size_t warmupIterations;
-};
+} BenchmarkContext;
 
-struct BenchmarkCase
+typedef struct BenchmarkCase
 {
-    CryptoAlgorithm* algorithm;
+    const CryptoAlgorithm* algorithm;
     size_t configuredOutputBits;
     const char* implementationName;
     const char* summaryColumnLabel;
     bool supportsVariableOutput;
-};
+} BenchmarkCase;
 
-enum class BenchmarkOutputMode
+typedef enum BenchmarkOutputMode
 {
     DetailedAndSummary,
     SummaryOnly
-};
+} BenchmarkOutputMode;
 
-struct BenchmarkSummaryEntry
+typedef struct BenchmarkSummaryEntry
 {
     BenchmarkCase benchmarkCase;
     BenchmarkContext context;
     BenchmarkStats stats;
-};
+} BenchmarkSummaryEntry;
 
-class BenchmarkRunner
+typedef struct BenchmarkRunner
 {
-public:
-    BenchmarkRunner(
-        const MemorySnapshot& memorySnapshot,
-        const EnergyProfile& energyProfile);
+    MemorySnapshot memorySnapshot;
+    EnergyProfile energyProfile;
+} BenchmarkRunner;
 
-    BenchmarkStats run(const BenchmarkContext& context, CryptoAlgorithm& algorithm) const;
+void benchmarkRunnerInit(
+    BenchmarkRunner* runner,
+    const MemorySnapshot* memorySnapshot,
+    const EnergyProfile* energyProfile);
 
-    void printReport(
-        const BenchmarkCase& benchmarkCase,
-        const BenchmarkContext& context,
-        const BenchmarkStats& stats) const;
+BenchmarkStats benchmarkRunnerRun(
+    const BenchmarkRunner* runner,
+    const BenchmarkContext* context,
+    const CryptoAlgorithm* algorithm);
 
-    void printSummaryReport(
-        const BenchmarkSummaryEntry* entries,
-        size_t entryCount) const;
+void benchmarkRunnerPrintReport(
+    const BenchmarkRunner* runner,
+    const BenchmarkCase* benchmarkCase,
+    const BenchmarkContext* context,
+    const BenchmarkStats* stats);
 
-private:
-    MemorySnapshot memorySnapshot_;
-    EnergyProfile energyProfile_;
-};
+void benchmarkRunnerPrintSummaryReport(
+    const BenchmarkRunner* runner,
+    const BenchmarkSummaryEntry* entries,
+    size_t entryCount);
 
-namespace BenchmarkData
-{
-constexpr size_t kFixedKeyLength = 16U;
-constexpr size_t kDefaultMessageLength = 16U;
-constexpr size_t kOutputSizesBits[] = {64U, 96U, 128U, 256U};
+#define BENCHMARK_FIXED_KEY_LENGTH 16U
+#define BENCHMARK_DEFAULT_MESSAGE_LENGTH 16U
+#define BENCHMARK_MESSAGE_BUFFER_LENGTH 128U
 
-extern const uint8_t kFixedKey[kFixedKeyLength];
-extern const uint8_t kMessageBuffer[128U];
-}  // namespace BenchmarkData
+extern const size_t gBenchmarkOutputSizesBits[4];
+extern const uint8_t gBenchmarkFixedKey[BENCHMARK_FIXED_KEY_LENGTH];
+extern const uint8_t gBenchmarkMessageBuffer[BENCHMARK_MESSAGE_BUFFER_LENGTH];
 
 #endif

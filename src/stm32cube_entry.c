@@ -1,12 +1,12 @@
 #if defined(ARDUINO_ARCH_STM32)
 
-extern void setup();
-extern void loop();
+void setup(void);
+void loop(void);
 
-int main()
+int main(void)
 {
     setup();
-    while (true)
+    while (1)
     {
         loop();
     }
